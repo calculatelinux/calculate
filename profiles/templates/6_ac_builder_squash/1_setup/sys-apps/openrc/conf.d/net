@@ -1,0 +1,6 @@
+# Calculate format=openrc path=/etc/conf.d pkg(net-misc/netifrc)!=
+
+# netifrc configures every hotplugged interface with DHCP by default;
+# without this limit a machine booted without a cable waits for a
+# minute before the consoles and the desktop come up
+carrier_timeout=5
