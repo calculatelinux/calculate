@@ -1,0 +1,62 @@
+# Calculate format=diff
+diff --git a/sources/documentview.cpp b/sources/documentview.cpp
+--- a/sources/documentview.cpp
++++ b/sources/documentview.cpp
+@@ -853,7 +853,6 @@
+ 
+     m_scaleMode = s_settings->documentView().scaleMode();
+     m_scaleFactor = s_settings->documentView().scaleFactor();
+-    m_rotation = s_settings->documentView().rotation();
+ 
+     if(s_settings->documentView().invertColors())
+     {
+@@ -1167,8 +1166,6 @@
+         prepareView();
+ 
+         emit rotationChanged(m_rotation);
+-
+-        s_settings->documentView().setRotation(m_rotation);
+     }
+ }
+ 
+diff --git a/sources/settings.cpp b/sources/settings.cpp
+--- a/sources/settings.cpp
++++ b/sources/settings.cpp
+@@ -634,16 +634,6 @@
+     m_settings->setValue("documentView/scaleFactor", scaleFactor);
+ }
+ 
+-Rotation Settings::DocumentView::rotation() const
+-{
+-    return static_cast< Rotation >(m_settings->value("documentView/rotation", static_cast< uint >(Defaults::DocumentView::rotation())).toUInt());
+-}
+-
+-void Settings::DocumentView::setRotation(Rotation rotation)
+-{
+-    m_settings->setValue("documentView/rotation", static_cast< uint >(rotation));
+-}
+-
+ bool Settings::DocumentView::invertColors() const
+ {
+     return m_settings->value("documentView/invertColors", Defaults::DocumentView::invertColors()).toBool();
+diff --git a/sources/settings.h b/sources/settings.h
+--- a/sources/settings.h
++++ b/sources/settings.h
+@@ -266,9 +266,6 @@
+         qreal scaleFactor() const;
+         void setScaleFactor(qreal scaleFactor);
+ 
+-        Rotation rotation() const;
+-        void setRotation(Rotation rotation);
+-
+         bool invertColors() const;
+         void setInvertColors(bool invertColors);
+ 
+@@ -618,7 +615,6 @@
+ 
+         static ScaleMode scaleMode() { return ScaleFactorMode; }
+         static qreal scaleFactor() { return 1.0; }
+-        static Rotation rotation() { return RotateBy0; }
+ 
+         static bool invertColors() { return false; }
+         static bool invertLightness() { return false; }
