@@ -1,0 +1,16 @@
+# Calculate exec=/bin/bash ini(overlay-calculate.revision)<#-cut(0)-#
+
+#-ini(overlay-calculate.revision,#-cut(0)-#)-#
+
+# 20261127 moved the name out of /etc/conf.d/hostname and deleted the key there.
+# Only that file is carried across a reinstall by the install migration and backup
+# template sets, so put the key back from /etc/hostname: OpenRC reads /etc/hostname
+# first and falls back to conf.d/hostname, which is why keeping both is safe.
+# A build-host or packaged default name carries no intent and is not restored.
+HN=$(sed -n '1{s/[[:space:]].*//;p}' /etc/hostname 2>/dev/null)
+case "$HN" in ''|localhost|localhost.localdomain|calculate|calculate.local) HN='' ;; esac
+if [ -n "$HN" ] && ! grep -qs '^[[:space:]]*hostname=' /etc/conf.d/hostname; then
+	printf 'hostname="%s"\n' "$HN" >> /etc/conf.d/hostname || exit 1
+fi
+
+exit 0
