@@ -1,0 +1,44 @@
+diff -urN a/src/ui/reducers/isTrayIconUnreadCounterEnabled.ts b/src/ui/reducers/isTrayIconUnreadCounterEnabled.ts
+--- a/src/ui/reducers/isTrayIconUnreadCounterEnabled.ts	2026-12-07 16:30:00.000000000 +0300
++++ b/src/ui/reducers/isTrayIconUnreadCounterEnabled.ts	2026-12-07 16:30:00.000000000 +0300
+@@ -11,7 +11,7 @@
+ export const isTrayIconUnreadCounterEnabled: Reducer<
+   boolean,
+   IsTrayIconUnreadCounterEnabledAction
+-> = (state = false, action) => {
++> = (state = true, action) => {
+   switch (action.type) {
+     case SETTINGS_SET_IS_TRAY_ICON_UNREAD_COUNTER_ENABLED_CHANGED:
+       return action.payload;
+diff -urN a/src/ui/reducers/isTrayIconUnreadCounterEnabled.spec.ts b/src/ui/reducers/isTrayIconUnreadCounterEnabled.spec.ts
+--- a/src/ui/reducers/isTrayIconUnreadCounterEnabled.spec.ts	2026-12-07 16:30:00.000000000 +0300
++++ b/src/ui/reducers/isTrayIconUnreadCounterEnabled.spec.ts	2026-12-07 16:30:00.000000000 +0300
+@@ -3,10 +3,10 @@
+ import { isTrayIconUnreadCounterEnabled } from './isTrayIconUnreadCounterEnabled';
+ 
+ describe('isTrayIconUnreadCounterEnabled', () => {
+-  it('defaults to false (presence tray icon)', () => {
++  it('defaults to true (unread counter tray icon)', () => {
+     expect(
+       isTrayIconUnreadCounterEnabled(undefined, { type: '@@INIT' } as any)
+-    ).toBe(false);
++    ).toBe(true);
+   });
+ 
+   it('keeps the default when the persisted settings predate it', () => {
+@@ -27,6 +27,15 @@
+     ).toBe(true);
+   });
+ 
++  it('keeps a persisted off value over the new default', () => {
++    expect(
++      isTrayIconUnreadCounterEnabled(true, {
++        type: APP_SETTINGS_LOADED,
++        payload: { isTrayIconUnreadCounterEnabled: false },
++      })
++    ).toBe(false);
++  });
++
+   it('follows the settings toggle', () => {
+     expect(
+       isTrayIconUnreadCounterEnabled(false, {
