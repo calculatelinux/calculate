@@ -1,0 +1,384 @@
+diff -urN a/src/preload.ts b/src/preload.ts
+--- a/src/preload.ts	2026-12-07 12:00:00.000000000 +0300
++++ b/src/preload.ts	2026-12-07 12:00:00.000000000 +0300
+@@ -7,6 +7,10 @@
+ import { listenToScreenSharingRequests } from './screenSharing/preload';
+ import type { RocketChatDesktopAPI } from './servers/preload/api';
+ import { RocketChatDesktop } from './servers/preload/api';
++import {
++  connectUnreadEvents,
++  listenToUnreadEvents,
++} from './servers/preload/unreadEvents';
+ import { setServerUrl } from './servers/preload/urls';
+ import { createRendererReduxStore, listen } from './store';
+ import { WEBVIEW_DID_NAVIGATE } from './ui/actions';
+@@ -28,6 +32,8 @@
+ contextBridge.exposeInMainWorld('JitsiMeetElectron', JitsiMeetElectron);
+ contextBridge.exposeInMainWorld('RocketChatDesktop', RocketChatDesktop);
+ 
++listenToUnreadEvents();
++
+ let retryCount = 0;
+ 
+ const start = async (): Promise<void> => {
+@@ -52,6 +58,8 @@
+ 
+   await createRendererReduxStore();
+ 
++  connectUnreadEvents();
++
+   await invoke('server-view/ready');
+ 
+   console.log('[Rocket.Chat Desktop] waiting for RocketChatDesktop.onReady');
+diff -urN a/src/injected.ts b/src/injected.ts
+--- a/src/injected.ts	2026-12-07 12:00:00.000000000 +0300
++++ b/src/injected.ts	2026-12-07 12:00:00.000000000 +0300
+@@ -116,9 +116,23 @@
+   navigator.clipboard.writeText = async (...args) =>
+     window.RocketChatDesktop.writeTextToClipboard(...args);
+ 
++  // Pre-7.8.0 only: those servers still publish the badge through the Meteor
++  // Session reactive dict. On 7.8.0+ that key is gone, Session.get('unread')
++  // resolves to undefined, and the preload's unread events own the badge, so
++  // running this autorun there would clear a reported badge.
++  if (!versionIsGreaterOrEqualsTo(serverInfo.version, '7.8.0')) {
++    Tracker.autorun(() => {
++      const unread = Session.get('unread');
++      window.RocketChatDesktop.setBadge(unread);
++    });
++  }
++
++  // The unread events carry no user preference, so the `unreadAlert` setting
++  // that decides whether an alert-only room gets the dot is pushed from here.
+   Tracker.autorun(() => {
+-    const unread = Session.get('unread');
+-    window.RocketChatDesktop.setBadge(unread);
++    window.RocketChatDesktop.setUnreadAlertEnabled(
++      Meteor.user?.()?.settings?.preferences?.unreadAlert !== false
++    );
+   });
+ 
+   Tracker.autorun(() => {
+diff -urN a/src/servers/preload/api.ts b/src/servers/preload/api.ts
+--- a/src/servers/preload/api.ts	2026-12-07 12:00:00.000000000 +0300
++++ b/src/servers/preload/api.ts	2026-12-07 12:00:00.000000000 +0300
+@@ -29,6 +29,7 @@
+ } from './sidebar';
+ import { setUserThemeAppearance } from './themeAppearance';
+ import { setTitle } from './title';
++import { setUnreadAlertEnabled } from './unreadEvents';
+ import { setUrlResolver } from './urls';
+ import { setUserLoggedIn } from './userLoggedIn';
+ 
+@@ -44,6 +45,7 @@
+   setServerInfo: (serverInfo: ServerInfo) => void;
+   setUrlResolver: (getAbsoluteUrl: (relativePath?: string) => string) => void;
+   setBadge: (badge: Server['badge']) => void;
++  setUnreadAlertEnabled: (enabled: boolean) => void;
+   setFavicon: (faviconUrl: string) => void;
+   setBackground: (imageUrl: string) => void;
+   setSidebarCustomTheme: (customTheme: string) => void;
+@@ -92,6 +94,7 @@
+   },
+   setUrlResolver,
+   setBadge,
++  setUnreadAlertEnabled,
+   setFavicon,
+   setBackground,
+   setTitle,
+diff -urN a/src/servers/preload/badge.ts b/src/servers/preload/badge.ts
+--- a/src/servers/preload/badge.ts	2026-12-07 12:00:00.000000000 +0300
++++ b/src/servers/preload/badge.ts	2026-12-07 12:00:00.000000000 +0300
+@@ -3,7 +3,21 @@
+ import type { Server } from '../common';
+ import { getServerUrl } from './urls';
+ 
++// The badge reaches this module from the legacy `meteor/session` autorun in
++// injected.ts (pre-7.8 servers only) and from the web client's unread
++// CustomEvents (see unreadEvents.ts). Both can re-emit an unchanged value in
++// rapid succession, and a no-op dispatch still re-renders every store
++// subscriber, so repeats are dropped here.
++let hasDispatched = false;
++let lastBadge: Server['badge'];
++
+ export const setBadge = (badge: Server['badge']): void => {
++  if (hasDispatched && Object.is(badge, lastBadge)) {
++    return;
++  }
++  hasDispatched = true;
++  lastBadge = badge;
++
+   dispatch({
+     type: WEBVIEW_UNREAD_CHANGED,
+     payload: {
+diff -urN a/src/servers/preload/unreadBadge.ts b/src/servers/preload/unreadBadge.ts
+--- /dev/null	2026-12-07 12:00:00.000000000 +0300
++++ b/src/servers/preload/unreadBadge.ts	2026-12-07 12:00:00.000000000 +0300
+@@ -0,0 +1,137 @@
++import type { Server } from '../common';
++
++type SubscriptionUnread = {
++  unread: number;
++  alert?: boolean;
++  unreadAlert?: string;
++};
++
++export type UnreadBadgeTracker = {
++  onSubscriptionChanged: (detail: unknown) => void;
++  onUnreadChanged: (detail: unknown) => void;
++  setUnreadAlertEnabled: (enabled: boolean) => void;
++};
++
++// The server boot floods the unread events: the web client fires one
++// `unread-changed-by-subscription` event per room when it starts, and a badge
++// dispatch for each one storms the root window's Redux store. Recomputes are
++// therefore coalesced into a single trailing-edge call.
++const BADGE_COALESCE_MS = 100;
++
++// Rebuilds the badge from the two unread CustomEvents the web client fires on
++// window, mirroring apps/meteor/client/views/root/hooks/loggedIn/useUnread.ts
++// of the server (checked against 8.9.0): a positive count wins, otherwise an
++// alert-only "•", otherwise no badge.
++//   - `unread-changed-by-subscription` carries { rid, unread, alert,
++//     unreadAlert } per room, i.e. four of the fields its `options.fields`
++//     selects. The map rebuilds the "•" indicator that the numeric count
++//     alone cannot represent.
++//   - `unread-changed` carries the aggregate count. The map only sees rooms
++//     that changed after the listener attached, so it can undercount; the
++//     aggregate wins for the numeric total.
++export const createUnreadBadgeTracker = (
++  send: (badge: Server['badge']) => void
++): UnreadBadgeTracker => {
++  const subscriptions = new Map<string, SubscriptionUnread>();
++  // The user's `unreadAlert` preference only influences rooms left on the
++  // default: no unread event carries it, so it starts at the shipped default
++  // and injected.ts pushes the real value once Meteor is available.
++  let unreadAlertEnabled = true;
++  let pendingAggregateCount: number | undefined;
++  let pendingAggregateInvalidation = false;
++  let lastAggregateCount: number | undefined;
++  let timer: ReturnType<typeof setTimeout> | null = null;
++
++  const resolve = (): Server['badge'] => {
++    let unreadCount = 0;
++    let alertIndicator: '•' | undefined;
++
++    for (const { unread, alert, unreadAlert } of subscriptions.values()) {
++      if (
++        alert === true &&
++        unreadAlert !== 'nothing' &&
++        (unreadAlert === 'all' || unreadAlertEnabled)
++      ) {
++        alertIndicator = '•';
++      }
++      unreadCount += unread;
++    }
++
++    const total =
++      lastAggregateCount !== undefined && lastAggregateCount > unreadCount
++        ? lastAggregateCount
++        : unreadCount;
++
++    return total > 0 ? total : alertIndicator ?? 0;
++  };
++
++  const flush = (): void => {
++    timer = null;
++    // Only the latest `unread-changed` of a burst is authoritative. A room
++    // change or an invalid payload with no new aggregate drops the earlier
++    // total, because it can be stale.
++    if (pendingAggregateCount !== undefined) {
++      lastAggregateCount = pendingAggregateCount;
++    } else if (pendingAggregateInvalidation) {
++      lastAggregateCount = undefined;
++    }
++    pendingAggregateCount = undefined;
++    pendingAggregateInvalidation = false;
++    send(resolve());
++  };
++
++  const schedule = (
++    aggregateCount?: number,
++    invalidateAggregate = false
++  ): void => {
++    if (aggregateCount !== undefined) {
++      pendingAggregateCount = aggregateCount;
++    }
++    pendingAggregateInvalidation ||= invalidateAggregate;
++    if (timer !== null) {
++      return;
++    }
++    timer = setTimeout(flush, BADGE_COALESCE_MS);
++  };
++
++  return {
++    onSubscriptionChanged: (detail) => {
++      const subscription = detail as Partial<
++        SubscriptionUnread & { rid: string }
++      > | null;
++      if (!subscription?.rid) {
++        return;
++      }
++      // The page is untrusted input: a non-numeric or negative count would
++      // poison the sum (string concatenation, or masking another room's
++      // positive count) and send the tray looking for artwork no build
++      // generates. One boundary rule instead of a per-use guard below.
++      const unread =
++        typeof subscription.unread === 'number' &&
++        Number.isFinite(subscription.unread) &&
++        subscription.unread > 0
++          ? subscription.unread
++          : 0;
++      subscriptions.set(subscription.rid, {
++        unread,
++        alert: subscription.alert,
++        unreadAlert: subscription.unreadAlert,
++      });
++      schedule(undefined, true);
++    },
++    onUnreadChanged: (detail) => {
++      if (typeof detail === 'number' && Number.isFinite(detail)) {
++        schedule(detail);
++        return;
++      }
++      schedule(undefined, true);
++    },
++    setUnreadAlertEnabled: (enabled) => {
++      if (enabled === unreadAlertEnabled) {
++        return;
++      }
++      unreadAlertEnabled = enabled;
++      schedule();
++    },
++  };
++};
+diff -urN a/src/servers/preload/unreadEvents.ts b/src/servers/preload/unreadEvents.ts
+--- /dev/null	2026-12-07 12:00:00.000000000 +0300
++++ b/src/servers/preload/unreadEvents.ts	2026-12-07 12:00:00.000000000 +0300
+@@ -0,0 +1,49 @@
++import type { Server } from '../common';
++import { setBadge } from './badge';
++import { createUnreadBadgeTracker } from './unreadBadge';
++
++// apps/meteor/client/views/root/hooks/loggedIn/useUnread.ts dispatches these
++// two CustomEvents on window through fireGlobalEventBase, which does it
++// regardless of the Iframe_Integration_send_enable setting (that setting only
++// gates the parent postMessage). They are the unread source for every server
++// that stopped writing the `unread` Meteor Session key, which is where the
++// legacy injected.ts autorun reads the badge from.
++const UNREAD_CHANGED_EVENT = 'unread-changed';
++const UNREAD_CHANGED_BY_SUBSCRIPTION_EVENT = 'unread-changed-by-subscription';
++
++let connected = false;
++let pendingBadge: { badge: Server['badge'] } | undefined;
++
++const unreadBadge = createUnreadBadgeTracker((badge) => {
++  // dispatch() throws until createRendererReduxStore() has created the store
++  // (src/store/index.ts), so an early event is held until connectUnreadEvents().
++  if (!connected) {
++    pendingBadge = { badge };
++    return;
++  }
++  setBadge(badge);
++});
++
++// Called when the preload module loads, before any page script runs, so the
++// first `unread-changed` of a boot is never missed.
++export const listenToUnreadEvents = (): void => {
++  window.addEventListener(UNREAD_CHANGED_EVENT, (event) =>
++    unreadBadge.onUnreadChanged((event as CustomEvent).detail)
++  );
++  window.addEventListener(UNREAD_CHANGED_BY_SUBSCRIPTION_EVENT, (event) =>
++    unreadBadge.onSubscriptionChanged((event as CustomEvent).detail)
++  );
++};
++
++export const setUnreadAlertEnabled = (enabled: boolean): void => {
++  unreadBadge.setUnreadAlertEnabled(enabled);
++};
++
++export const connectUnreadEvents = (): void => {
++  connected = true;
++  if (pendingBadge) {
++    const { badge } = pendingBadge;
++    pendingBadge = undefined;
++    setBadge(badge);
++  }
++};
+diff -urN a/src/ui/main/icons.spec.ts b/src/ui/main/icons.spec.ts
+--- a/src/ui/main/icons.spec.ts	2026-12-07 12:00:00.000000000 +0300
++++ b/src/ui/main/icons.spec.ts	2026-12-07 12:00:00.000000000 +0300
+@@ -1,3 +1,5 @@
++import type { Server } from '../../servers/common';
++import { createUnreadBadgeTracker } from '../../servers/preload/unreadBadge';
+ import { getAppIconPath, getTrayIconPath } from './icons';
+ 
+ declare global {
+@@ -134,3 +136,67 @@
+     );
+   });
+ });
++
++describe('unread badge to tray artwork', () => {
++  // Pins the regression: a web-client count must reach the badge artwork, and
++  // every later flush must be able to take it away again.
++  const record = () => {
++    const sent: Server['badge'][] = [];
++    let notify: (() => void) | null = null;
++    const tracker = createUnreadBadgeTracker((badge) => {
++      sent.push(badge);
++      notify?.();
++      notify = null;
++    });
++    const until = (count: number) =>
++      new Promise<void>((resolve) => {
++        if (sent.length >= count) {
++          resolve();
++        } else {
++          notify = resolve;
++        }
++      });
++    return { sent, tracker, until };
++  };
++
++  it('maps the aggregate count to the notification icon', async () => {
++    const { sent, tracker, until } = record();
++    tracker.onSubscriptionChanged({ rid: 'R0', unread: '5' });
++    tracker.onSubscriptionChanged({ rid: 'R1', unread: -5 });
++    tracker.onSubscriptionChanged({ rid: 'R2', unread: 2 });
++    tracker.onUnreadChanged(5);
++    await until(1);
++    tracker.onUnreadChanged('not a count');
++    await until(2);
++    tracker.onSubscriptionChanged({ rid: 'R2', unread: 0, alert: false });
++    await until(3);
++    expect(
++      getTrayIconPath({ platform: 'linux', badge: sent[0] })
++    ).toMatchAppPath('images/tray/linux/notification-5.png');
++    expect(
++      getTrayIconPath({ platform: 'linux', badge: sent[1] })
++    ).toMatchAppPath('images/tray/linux/notification-2.png');
++    expect(
++      getTrayIconPath({ platform: 'linux', badge: sent[2] })
++    ).toMatchAppPath('images/tray/linux/default.png');
++  });
++
++  it('reports a clear for an unusable payload and follows the unreadAlert preference', async () => {
++    const { sent, tracker, until } = record();
++    tracker.onUnreadChanged('not a count');
++    await until(1);
++    tracker.onSubscriptionChanged({ rid: 'R1', unread: 0, alert: true });
++    await until(2);
++    tracker.setUnreadAlertEnabled(false);
++    await until(3);
++    expect(
++      getTrayIconPath({ platform: 'linux', badge: sent[0] })
++    ).toMatchAppPath('images/tray/linux/default.png');
++    expect(
++      getTrayIconPath({ platform: 'linux', badge: sent[1] })
++    ).toMatchAppPath('images/tray/linux/notification-dot.png');
++    expect(
++      getTrayIconPath({ platform: 'linux', badge: sent[2] })
++    ).toMatchAppPath('images/tray/linux/default.png');
++  });
++});
