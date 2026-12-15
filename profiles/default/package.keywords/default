@@ -8,6 +8,7 @@ app-editors/vscode amd64
 app-misc/anki amd64
 app-misc/gojq amd64
 ~app-misc/rox-filer-2.11 amd64
+~app-misc/zellij-0.46.1 amd64
 app-mobilephone/scrcpy amd64
 app-office/onlyoffice-bin amd64
 app-office/wps-office amd64
