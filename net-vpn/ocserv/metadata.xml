@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>floppym@gentoo.org</email>
+		<name>Mike Gilbert</name>
+	</maintainer>
+	<use>
+		<flag name="maxmind">Enable GeoIP lookups via libmaxminddb</flag>
+		<flag name="nftables">Use nftables instead of iptables in ocserv-fw</flag>
+		<flag name="otp">Enable support for one-time passwords</flag>
+		<flag name="root-tests">Enable tests requiring root/namespaces</flag>
+	</use>
+	<upstream>
+		<remote-id type="gitlab">openconnect/ocserv</remote-id>
+	</upstream>
+</pkgmetadata>
