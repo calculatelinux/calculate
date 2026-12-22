@@ -8,7 +8,7 @@ inherit linux-info meson systemd verify-sig
 VERIFY_SIG_OPENPGP_KEY_PATH="/usr/share/openpgp-keys/ocserv.asc"
 SRC_URI="https://www.infradead.org/ocserv/download/${P}.tar.xz
 	verify-sig? ( https://www.infradead.org/ocserv/download/${P}.tar.xz.sig )"
-KEYWORDS="~amd64 ~arm ~arm64 ~ppc64 ~riscv ~x86"
+KEYWORDS="amd64 ~arm ~arm64 ~ppc64 ~riscv ~x86"
 
 DESCRIPTION="Openconnect SSL VPN server"
 HOMEPAGE="https://ocserv.gitlab.io/www/index.html"
