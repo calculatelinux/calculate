@@ -1,4 +1,4 @@
-# Calculate chmod=0755
+# Calculate chown=root:root path=/usr/local/sbin chmod=0755
 #!/bin/bash
 
 variable_value() {

@@ -1,4 +1,4 @@
-# Calculate chmod=0755
+# Calculate chown=root:root path=/etc/init.d name=client-mount-watch chmod=0755
 #!/sbin/openrc-run
 description="Remount domain shares for logged-in users"
 command=/usr/local/sbin/cl-mount-watch.sh
