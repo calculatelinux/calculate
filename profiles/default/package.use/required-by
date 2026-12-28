@@ -849,3 +849,6 @@ dev-qt/qtgraphs quick3d
 
 # required by gnome-extra/gnome-contacts-50.0
 media-libs/glycin vala
+
+# required by app-shells/ctypes-sh-1.2_p20240626
+app-shells/bash plugins
