@@ -392,8 +392,8 @@ sci-visualization/gnuplot wxwidgets
 # required by sci-mathematics/coq-8.6[gtk], dev-ml/ocamlgraph [gtk]
 dev-ml/lablgtk sourceview gnomecanvas
 
-# required by sci-misc/nco-4.5.1-r2
-sci-libs/netcdf tools -dap
+# required by sci-misc/nco-4.5.1-r2, sci-libs/netcdf-cxx-4.3.1-r3
+sci-libs/netcdf tools -dap logging
 
 # required by app-editors/retext-7.0.3
 dev-python/markdown pygments
@@ -852,3 +852,12 @@ media-libs/glycin vala
 
 # required by app-shells/ctypes-sh-1.2_p20240626
 app-shells/bash plugins
+
+# required by sci-chemistry/dssp-4.6.1-r1
+sci-libs/libcifpp sqlite
+
+# required by gnome-extra/pch-session-50.1[cups]
+net-print/cups-meta foomatic-db-ppds zeroconf
+
+# required by dev-java/jackcess-4.0.10
+dev-java/commons-logging log4j

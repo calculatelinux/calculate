@@ -121,6 +121,7 @@
 ~app-portage/elogviewer-3.4 amd64
 ~app-portage/g-octave-0.4.1 amd64
 ~app-portage/repo-commit-0.4.1 amd64
+~app-text/rnv-1.7.11 amd64
 ~app-vim/csound-syntax-20160804 amd64
 ~app-vim/curcmdmode-1.0 amd64
 ~app-vim/exheres-syntax-20201115 amd64
