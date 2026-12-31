@@ -858,6 +858,3 @@ sci-libs/libcifpp sqlite
 
 # required by gnome-extra/pch-session-50.1[cups]
 net-print/cups-meta foomatic-db-ppds zeroconf
-
-# required by dev-java/jackcess-4.0.10
-dev-java/commons-logging log4j

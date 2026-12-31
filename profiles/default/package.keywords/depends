@@ -157,6 +157,7 @@
 ~dev-java/miglayout-5.3 amd64
 ~dev-java/swing-layout-1.0.4 amd64
 ~dev-lang/elixir-1.20.4 amd64
+~dev-libs/aml-1.0.0 amd64
 ~dev-libs/atk-2.46.0 amd64
 ~dev-libs/bglibs-2.04 amd64
 ~dev-libs/cxxtools-3.0 amd64
@@ -175,6 +176,7 @@ dev-libs/opencl-clang:19 amd64
 ~dev-libs/spsdeclib-5.1 amd64
 ~dev-libs/tinyxml-2.6.2 amd64
 ~dev-libs/tree-sitter-markdown-inline-0.5.3 amd64
+~dev-libs/weston-16.0.93 amd64
 ~dev-lisp/alexandria-1.4 amd64
 ~dev-lisp/clx-0.7.5 amd64
 ~dev-lua/luv-1.52.1.0 amd64
@@ -216,6 +218,7 @@ dev-libs/opencl-clang:19 amd64
 ~gnustep-libs/dbuskit-0.1.1 amd64
 ~gnustep-libs/pantomime-1.4.0 amd64
 ~gui-libs/gtk-4.20.4 amd64
+~gui-libs/neatvnc-1.0.0 amd64
 ~lxde-base/lxappearance-obconf-0.2.3 amd64
 ~lxde-base/lxde-common-0.99.2 amd64
 ~lxde-base/lxde-icon-theme-0.5.1 amd64
